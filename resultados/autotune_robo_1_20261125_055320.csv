@@ -1,0 +1,7 @@
+stage,min_linear_speed,min_angular_speed,battery_pct,samples,duration_s,rmse_pos_mm,mae_pos_mm,max_pos_err_mm,rmse_yaw_deg,stall_ratio_lin,stall_ratio_ang,jerk_lin_rms,jerk_ang_rms,hunting_lin_flips,hunting_ang_flips,settling_time_s,aborted,abort_reason,score
+linear,0.0,0.0,23,96,2.4606142819975503,746.5654209652735,718.8066964839277,1000.0,82.43021354803534,0.851063829787234,0.8378378378378378,25.034759099803818,79.42711046421022,0,0,,True,vision_lost,100746.56542096527
+linear,0.18,0.0,23,0,0.0,9999.0,9999.0,9999.0,180.0,1.0,1.0,999.0,999.0,999,999,,True,vision_lost,1000000.0
+linear,0.25,0.0,23,0,0.0,9999.0,9999.0,9999.0,180.0,1.0,1.0,999.0,999.0,999,999,,True,vision_lost,1000000.0
+linear,0.32,0.0,23,0,0.0,9999.0,9999.0,9999.0,180.0,1.0,1.0,999.0,999.0,999,999,,True,vision_lost,1000000.0
+linear,0.38,0.0,23,0,0.0,9999.0,9999.0,9999.0,180.0,1.0,1.0,999.0,999.0,999,999,,True,vision_lost,1000000.0
+linear,0.45,0.0,23,0,0.0,9999.0,9999.0,9999.0,180.0,1.0,1.0,999.0,999.0,999,999,,True,vision_lost,1000000.0

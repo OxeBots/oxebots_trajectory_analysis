@@ -26,6 +26,7 @@ setup(
         'console_scripts': [
             'trajectory_generator_node = oxebots_trajectory_analysis.trajectory_generator_node:main',
             'trajectory_plotter_node = oxebots_trajectory_analysis.trajectory_plotter_node:main',
+            'motion_autotune_node = oxebots_trajectory_analysis.motion_autotune_node:main',
         ],
     },
 )

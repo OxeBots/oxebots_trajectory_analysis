@@ -193,16 +193,52 @@ def generate_launch_description() -> LaunchDescription:
         description='Maximum linear velocity limit in m/s.',
     )
 
+    declare_min_linear_speed = DeclareLaunchArgument(
+        'min_linear_speed',
+        default_value='0.0',
+        description='Minimum linear velocity floor in m/s (0.0 disables floor).',
+    )
+
     declare_max_angular_speed = DeclareLaunchArgument(
         'max_angular_speed',
         default_value='1.5',
         description='Maximum angular velocity limit in rad/s.',
     )
 
+    declare_min_angular_speed = DeclareLaunchArgument(
+        'min_angular_speed',
+        default_value='0.0',
+        description='Minimum angular velocity floor in rad/s (0.0 disables floor).',
+    )
+
     declare_p_gain_angular = DeclareLaunchArgument(
         'p_gain_angular',
         default_value='2.0',
         description='Proportional angular velocity gain.',
+    )
+
+    declare_d_gain_linear = DeclareLaunchArgument(
+        'd_gain_linear',
+        default_value='0.0',
+        description='Derivative linear velocity damping gain.',
+    )
+
+    declare_d_gain_angular = DeclareLaunchArgument(
+        'd_gain_angular',
+        default_value='0.25',
+        description='Derivative angular velocity damping gain.',
+    )
+
+    declare_use_kalman_filter = DeclareLaunchArgument(
+        'use_kalman_filter',
+        default_value='true',
+        description='Whether movement_calculation_node uses /robot_predicted from oxebots_prediction.',
+    )
+
+    declare_latency_comp_s = DeclareLaunchArgument(
+        'latency_comp_s',
+        default_value='0.045',
+        description='Latency compensation horizon in seconds when Kalman prediction is active.',
     )
 
     declare_face_center = DeclareLaunchArgument(
@@ -242,8 +278,14 @@ def generate_launch_description() -> LaunchDescription:
     lookahead_mm = LaunchConfiguration('lookahead_mm')
     p_gain_linear = LaunchConfiguration('p_gain_linear')
     max_linear_speed = LaunchConfiguration('max_linear_speed')
+    min_linear_speed = LaunchConfiguration('min_linear_speed')
     max_angular_speed = LaunchConfiguration('max_angular_speed')
+    min_angular_speed = LaunchConfiguration('min_angular_speed')
     p_gain_angular = LaunchConfiguration('p_gain_angular')
+    d_gain_linear = LaunchConfiguration('d_gain_linear')
+    d_gain_angular = LaunchConfiguration('d_gain_angular')
+    use_kalman_filter = LaunchConfiguration('use_kalman_filter')
+    latency_comp_s = LaunchConfiguration('latency_comp_s')
 
     # Real-Time Matplotlib Visualization Node
     plotter_node = Node(
@@ -273,6 +315,15 @@ def generate_launch_description() -> LaunchDescription:
         package='oxebots_observers',
         executable='game_observer_node',
         name='game_observer_node',
+        parameters=[default_config_file],
+        output='screen',
+        condition=IfCondition(standalone),
+    )
+
+    standalone_kalman = Node(
+        package='oxebots_prediction',
+        executable='kalman_filter_node',
+        name='kalman_filter_node',
         parameters=[default_config_file],
         output='screen',
         condition=IfCondition(standalone),
@@ -317,9 +368,15 @@ def generate_launch_description() -> LaunchDescription:
                 'robot_id': robot_id,
                 'lookahead_distance': lookahead_mm,
                 'p_gain_linear': p_gain_linear,
+                'd_gain_linear': d_gain_linear,
                 'max_linear_speed': max_linear_speed,
+                'min_linear_speed': min_linear_speed,
                 'max_angular_speed': max_angular_speed,
+                'min_angular_speed': min_angular_speed,
                 'p_gain_angular': p_gain_angular,
+                'd_gain_angular': d_gain_angular,
+                'use_kalman_filter': use_kalman_filter,
+                'latency_comp_s': latency_comp_s,
                 'path_renews_watchdog': True,
             }
         ],
@@ -366,8 +423,14 @@ def generate_launch_description() -> LaunchDescription:
         declare_path_window_size,
         declare_p_gain_linear,
         declare_max_linear_speed,
+        declare_min_linear_speed,
         declare_max_angular_speed,
+        declare_min_angular_speed,
         declare_p_gain_angular,
+        declare_d_gain_linear,
+        declare_d_gain_angular,
+        declare_use_kalman_filter,
+        declare_latency_comp_s,
         declare_face_center,
         declare_circle_radius,
         declare_circle_center_x,
@@ -388,6 +451,7 @@ def generate_launch_description() -> LaunchDescription:
         plotter_node,
         standalone_vision,
         standalone_observer,
+        standalone_kalman,
         standalone_grsim_comms,
         standalone_nrf24_comms,
         standalone_follower,

@@ -27,6 +27,7 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 import numpy as np
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from nav_msgs.msg import Path
 from oxebots_interfaces.msg import GameData, RobotGoal
@@ -324,8 +325,14 @@ def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = TrajectoryPlotterNode()
 
+    def _spin() -> None:
+        try:
+            rclpy.spin(node)
+        except (KeyboardInterrupt, ExternalShutdownException):
+            pass
+
     # Execute ROS 2 communication in a background thread to maintain GUI responsiveness
-    spin_thread = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
+    spin_thread = threading.Thread(target=_spin, daemon=True)
     spin_thread.start()
 
     # Configure focused Matplotlib canvas with dark aesthetic
@@ -442,13 +449,17 @@ def main(args: list[str] | None = None) -> None:
         fig, update, interval=node.interval_ms, blit=False, cache_frame_data=False
     )
     plt.tight_layout()
-    plt.show()
+    try:
+        plt.show()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        # Guarantee summary output if interrupted or closed
+        node.print_error_summary()
 
-    # Guarantee summary output if interrupted or closed
-    node.print_error_summary()
-
-    node.destroy_node()
-    rclpy.shutdown()
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':
