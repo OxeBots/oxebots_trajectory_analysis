@@ -45,6 +45,30 @@ class TestAutotuneMetrics(unittest.TestCase):
         self.assertLess(neg.x_max, 0.0)
         self.assertAlmostEqual(neg.circle_radius_m, pos.circle_radius_m, places=6)
 
+    def test_full_field_box_is_centered_and_clears_both_penalty_areas(self) -> None:
+        box = compute_safe_half_box(
+            half_side='full',
+            field_length_m=4.5,
+            field_width_m=3.0,
+            penalty_depth_m=0.8,
+        )
+        self.assertAlmostEqual(box.center_x, 0.0, places=6)
+        self.assertAlmostEqual(box.center_y, 0.0, places=6)
+        self.assertAlmostEqual(box.x_min, -1.30, places=3)
+        self.assertAlmostEqual(box.x_max, 1.30, places=3)
+        self.assertAlmostEqual(box.y_min, -1.20, places=3)
+        self.assertAlmostEqual(box.y_max, 1.20, places=3)
+        self.assertAlmostEqual(box.circle_radius_m, 0.80, places=3)
+        self.assertAlmostEqual(box.line_span_m, 1.60, places=3)
+        self.assertTrue(box.contains(box.center_x + box.circle_radius_m, box.center_y))
+        self.assertTrue(box.contains(box.center_x - box.circle_radius_m, box.center_y))
+        self.assertTrue(box.contains(box.center_x, box.center_y + box.circle_radius_m))
+        self.assertTrue(box.contains(box.center_x, box.center_y - box.circle_radius_m))
+        p0, p1 = compute_linear_endpoints(box, 0.0, -0.80)
+        self.assertTrue(box.contains(*p0))
+        self.assertTrue(box.contains(*p1))
+        self.assertAlmostEqual(abs(p1[1] - p0[1]), 1.60, places=2)
+
     def test_smooth_linear_trial_beats_stalled_and_hunting_trials(self) -> None:
         # 1) Smooth motion reaching target (0.85, 0.45) in ~2 s and settling cleanly.
         smooth = []

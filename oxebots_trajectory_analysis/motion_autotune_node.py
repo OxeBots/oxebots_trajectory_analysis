@@ -51,6 +51,7 @@ from oxebots_trajectory_analysis.autotune_metrics import (
     compute_safe_half_box,
     compute_trial_metrics,
     estimate_latency_s,
+    is_full_field_mode,
     normalize_angle,
 )
 from oxebots_trajectory_analysis.match_config_updater import (
@@ -94,7 +95,7 @@ class MotionAutotuneNode(Node):
         self.declare_parameter('robot_id', 0)
         self.declare_parameter('radio_robot_id', -1)
         self.declare_parameter('follower_node_name', '')
-        self.declare_parameter('half_side', 'auto')
+        self.declare_parameter('half_side', 'full')
         self.declare_parameter('center_x', float('nan'))
         self.declare_parameter('center_y', float('nan'))
         self.declare_parameter('stage', 'calibrate')
@@ -107,8 +108,8 @@ class MotionAutotuneNode(Node):
         self.declare_parameter('compound_duration_s', 9.0)
         self.declare_parameter('min_battery_level', 0)
         self.declare_parameter('results_dir', '')
-        self.declare_parameter('max_abs_x', 1.45)
-        self.declare_parameter('max_abs_y', 1.15)
+        self.declare_parameter('max_abs_x', 0.0)
+        self.declare_parameter('max_abs_y', 0.0)
         self.declare_parameter('run_fw_calibrate', False)
         self.declare_parameter('fw_calib_min_wait_s', 25.0)
         self.declare_parameter('fw_calib_timeout_s', 240.0)
@@ -163,7 +164,9 @@ class MotionAutotuneNode(Node):
         self._last_battery_pct: int | None = None
         self._last_error_flags: int = 0
         self._resolved_half_side: str = (
-            'positive' if self.half_side in ('', 'auto') else self.half_side
+            'full'
+            if is_full_field_mode(self.half_side)
+            else ('positive' if self.half_side in ('', 'auto') else self.half_side)
         )
         self._field_dims: tuple[float, float, float] = (4.5, 3.0, 0.8)
         self._safe_box: SafeHalfBox = compute_safe_half_box(
@@ -444,7 +447,11 @@ class MotionAutotuneNode(Node):
             self.get_logger().error('Visão perdida durante inicialização.')
             return False
 
-        if self.half_side in ('', 'auto'):
+        if is_full_field_mode(self.half_side):
+            with self._lock:
+                self._resolved_half_side = 'full'
+                self._rebuild_safe_box_locked()
+        elif self.half_side in ('', 'auto'):
             detected_side = 'negative' if pose[0] < 0.0 else 'positive'
             with self._lock:
                 self._resolved_half_side = detected_side
@@ -460,7 +467,7 @@ class MotionAutotuneNode(Node):
                 self.get_logger().error(
                     f'ABORTADO POR SEGURANÇA: robô está em x={pose[0]:.2f} m, y={pose[1]:.2f} m, '
                     f'mas half_side="{self._resolved_half_side}" aponta para a OUTRA meia quadra! '
-                    f'Use half_side:={"negative" if pose[0] < 0.0 else "positive"} (ou half_side:=auto).'
+                    f'Use half_side:={"negative" if pose[0] < 0.0 else "positive"} (ou half_side:=full/auto).'
                 )
                 return False
 
@@ -476,8 +483,13 @@ class MotionAutotuneNode(Node):
             f'Pose inicial do robô {self.robot_id}: x={pose[0]:.2f} m, y={pose[1]:.2f} m, '
             f'yaw={math.degrees(pose[2]):.1f} deg'
         )
+        area_label = (
+            'quadra toda'
+            if is_full_field_mode(self._resolved_half_side)
+            else f'meia quadra ({self._resolved_half_side})'
+        )
         self.get_logger().info(
-            f'Caixa segura na meia quadra ({self._resolved_half_side}): '
+            f'Caixa segura na {area_label}: '
             f'X=[{box.x_min:.2f}, {box.x_max:.2f}] m, Y=[{box.y_min:.2f}, {box.y_max:.2f}] m, '
             f'centro=({box.center_x:.2f}, {box.center_y:.2f}) m, '
             f'reta={box.line_span_m:.2f} m, raio_circulo={box.circle_radius_m:.2f} m'
@@ -511,6 +523,7 @@ class MotionAutotuneNode(Node):
         t_start = time.monotonic()
         last_log_t = 0.0
         settled_since: float | None = None
+        full_field = is_full_field_mode(self._resolved_half_side)
         expect_neg = self._resolved_half_side.lower() in ('negative', 'neg', 'left', 'blue', '-x', '-')
         pose0, _ = self.get_pose()
         hold_yaw = target[2] if math.isfinite(target[2]) else (pose0[2] if pose0 is not None else 0.0)
@@ -521,13 +534,24 @@ class MotionAutotuneNode(Node):
                 self.send_halt()
                 time.sleep(0.05)
                 continue
-            # Proteção de meia quadra: nunca deixa o robô cruzar para o lado sem piso.
-            if (expect_neg and pose[0] > 0.10) or ((not expect_neg) and pose[0] < -0.10):
-                self.send_halt()
-                self.get_logger().error(
-                    f'Setup abortado: robô cruzou para fora da meia quadra ({pose[0]:.2f}, {pose[1]:.2f}).'
-                )
-                return False
+            if full_field:
+                with self._lock:
+                    half_len = max(1.0, self._field_dims[0] / 2.0)
+                    half_wid = max(0.8, self._field_dims[1] / 2.0)
+                if abs(pose[0]) > (half_len - 0.15) or abs(pose[1]) > (half_wid - 0.15):
+                    self.send_halt()
+                    self.get_logger().error(
+                        f'Setup abortado: robô perto demais da borda da quadra ({pose[0]:.2f}, {pose[1]:.2f}).'
+                    )
+                    return False
+            else:
+                # Proteção de meia quadra: nunca deixa o robô cruzar para o lado sem piso.
+                if (expect_neg and pose[0] > 0.10) or ((not expect_neg) and pose[0] < -0.10):
+                    self.send_halt()
+                    self.get_logger().error(
+                        f'Setup abortado: robô cruzou para fora da meia quadra ({pose[0]:.2f}, {pose[1]:.2f}).'
+                    )
+                    return False
             effective_target = (target[0], target[1], hold_yaw)
             pts = self._build_line_path((pose[0], pose[1]), effective_target)
             self.publish_goal_and_path(pts, effective_target, disable_arrival_latch=False)
@@ -787,13 +811,19 @@ class MotionAutotuneNode(Node):
         if pose0 is None or age0 > 0.45:
             self.get_logger().error(f'[CHECK {label}] Sem pose da visão.')
             return
+        full_field = is_full_field_mode(self._resolved_half_side)
         expect_neg = self._resolved_half_side.lower() in ('negative', 'neg', 'left', 'blue', '-x', '-')
+        box = self.get_safe_box()
         t_end = time.monotonic() + duration_s
         while rclpy.ok() and time.monotonic() < t_end:
             pose, age = self.get_pose()
             if pose is None or age > 0.45:
                 break
-            if (expect_neg and pose[0] > -0.10) or ((not expect_neg) and pose[0] < 0.10):
+            if full_field:
+                if not box.contains(pose[0], pose[1]):
+                    self.get_logger().warn(f'[CHECK {label}] Parado por margem da caixa segura da quadra.')
+                    break
+            elif (expect_neg and pose[0] > -0.10) or ((not expect_neg) and pose[0] < 0.10):
                 self.get_logger().warn(f'[CHECK {label}] Parado por margem do meio de campo.')
                 break
             th = pose[2]
@@ -1688,7 +1718,12 @@ class MotionAutotuneNode(Node):
 
         rec = results.get('recommended', {})
         print('\n' + '=' * 72)
-        print(f'  RESULTADO AUTO-TUNE (robô {self.robot_id} | meia quadra: {self._resolved_half_side})')
+        area_summary = (
+            'quadra toda'
+            if is_full_field_mode(self._resolved_half_side)
+            else f'meia quadra: {self._resolved_half_side}'
+        )
+        print(f'  RESULTADO AUTO-TUNE (robô {self.robot_id} | {area_summary})')
         print('=' * 72)
         print(f"  min_linear_speed:   {rec.get('min_linear_speed', 0.0):.3f}   # m/s")
         print(f"  min_angular_speed:  {rec.get('min_angular_speed', 0.0):.3f}   # rad/s")

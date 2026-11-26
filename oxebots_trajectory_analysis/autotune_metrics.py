@@ -34,8 +34,13 @@ class SafeHalfBox:
         return self.x_min <= x_m <= self.x_max and self.y_min <= y_m <= self.y_max
 
 
+def is_full_field_mode(half_side: str) -> bool:
+    """Return True when the configured workspace covers the full field."""
+    return half_side.strip().lower() in ('full', 'all', 'both', 'whole')
+
+
 def compute_safe_half_box(
-    half_side: str = 'positive',
+    half_side: str = 'full',
     field_length_m: float = 4.5,
     field_width_m: float = 3.0,
     penalty_depth_m: float = 0.8,
@@ -47,20 +52,20 @@ def compute_safe_half_box(
     max_abs_x: float | None = None,
     max_abs_y: float | None = None,
 ) -> SafeHalfBox:
-    """Compute a safe workspace inside one half-field, clear of borders and penalty area.
+    """Compute a safe workspace inside the full field or one half-field, clear of borders and penalty areas.
 
     Args:
-        half_side: 'positive' (+X, typical yellow half) or 'negative' (-X, typical blue half).
+        half_side: 'full' (entire field, default), 'positive' (+X), or 'negative' (-X).
         field_length_m: Total field length in meters (default SSL-EL: 4.5 m).
         field_width_m: Total field width in meters (default SSL-EL: 3.0 m).
         penalty_depth_m: Penalty area depth in meters (conservative default 0.8 m).
         edge_margin_m: Safety margin from touchlines/goal lines (m).
         area_margin_m: Extra clearance outside the penalty area line (m).
-        center_margin_m: Safety margin from the halfway line x=0 (m).
+        center_margin_m: Safety margin from the halfway line x=0 when using half-field mode (m).
         center_x_override: Optional explicit center X in meters.
         center_y_override: Optional explicit center Y in meters.
-        max_abs_x: Optional camera/half-field outer X clamp in meters (prevents leaving FOV on Div B geometry).
-        max_abs_y: Optional camera/half-field outer Y clamp in meters.
+        max_abs_x: Optional camera/field outer X clamp in meters.
+        max_abs_y: Optional camera/field outer Y clamp in meters.
     """
     half_len = max(1.0, field_length_m / 2.0)
     half_wid = max(0.8, field_width_m / 2.0)
@@ -68,13 +73,20 @@ def compute_safe_half_box(
     # Outer X boundary stays outside both the goal line margin and the penalty area.
     outer_x = min(half_len - edge_margin_m, half_len - penalty_depth_m - area_margin_m)
     inner_x = center_margin_m
-    if max_abs_x is not None and max_abs_x > inner_x + 0.35:
+    full_field = is_full_field_mode(half_side)
+    min_outer_x = 0.45 if full_field else (inner_x + 0.35)
+    if max_abs_x is not None and max_abs_x > min_outer_x:
         outer_x = min(outer_x, float(max_abs_x))
-    if outer_x <= inner_x + 0.3:
+    if not full_field and outer_x <= inner_x + 0.3:
         outer_x = max(inner_x + 0.4, half_len - edge_margin_m)
+    elif full_field and outer_x < 0.45:
+        outer_x = max(0.45, half_len - edge_margin_m)
 
     side = half_side.strip().lower()
-    if side in ('negative', 'neg', 'left', 'blue', '-x', '-'):
+    if full_field:
+        x_min = -outer_x
+        x_max = outer_x
+    elif side in ('negative', 'neg', 'left', 'blue', '-x', '-'):
         x_min = -outer_x
         x_max = -inner_x
     else:
@@ -95,8 +107,12 @@ def compute_safe_half_box(
     avail_x = min(cx - x_min, x_max - cx)
     avail_y = min(cy - y_min, y_max - cy)
     # Keep extra inner buffer for circle and straight-line endpoints.
-    circle_r = max(0.20, min(0.42, min(avail_x, avail_y) - 0.08))
-    line_span = max(0.40, min(1.00, 2.0 * (avail_y - 0.15)))
+    if full_field:
+        circle_r = max(0.20, min(0.80, min(avail_x, avail_y) - 0.20))
+        line_span = max(0.40, min(1.60, 2.0 * (avail_y - 0.20)))
+    else:
+        circle_r = max(0.20, min(0.42, min(avail_x, avail_y) - 0.08))
+        line_span = max(0.40, min(1.00, 2.0 * (avail_y - 0.15)))
 
     return SafeHalfBox(
         x_min=x_min,

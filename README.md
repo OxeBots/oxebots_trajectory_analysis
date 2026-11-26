@@ -278,6 +278,95 @@ ros2 launch oxebots_trajectory_analysis trajectory_benchmark.launch.py \
 
 ---
 
+## Calibração Automática de Movimento (`motion_autotune.launch.py`)
+
+O pacote inclui uma rotina automatizada de calibração ([motion_autotune.launch.py](launch/motion_autotune.launch.py)) que calibra os parâmetros de software de `movement_calculation_node` (`min_linear_speed`, `min_angular_speed`, ganhos `p/d`, `lookahead_distance` e `latency_comp_s`) diretamente com SSL-Vision e rádio nRF24 (sem precisar de cabo USB nem Game Controller). Por padrão opera na **quadra toda** (`half_side:=full`, centralizada em `(0, 0)` fora das duas áreas de pênalti, com círculo de raio `0.80 m` e reta de até `1.60 m`).
+
+### Fluxo Recomendado: Pulando a Calibração de Firmware + Validação Final em Linha e Círculo
+
+Quando o firmware (encoders + PID das rodas) já foi calibrado pelo `robot_bench`, rode com `run_fw_calibrate:=false` e `run_validation:=true`:
+
+```bash
+# Robô real: calibração de software (pula firmware), compara com baseline,
+# aplica em match_config.yaml se melhorar e valida em linha + círculo no final
+ros2 launch oxebots_trajectory_analysis motion_autotune.launch.py \
+    target:=real \
+    robot_id:=0 \
+    stage:=calibrate \
+    run_fw_calibrate:=false \
+    run_validation:=true \
+    save_if_better:=true
+```
+
+**Variações úteis:**
+
+```bash
+# Forçar salvamento em match_config.yaml (pula baseline inicial e grava os novos parâmetros após validar linha + círculo)
+ros2 launch oxebots_trajectory_analysis motion_autotune.launch.py \
+    target:=real \
+    robot_id:=0 \
+    stage:=calibrate \
+    run_fw_calibrate:=false \
+    run_validation:=true \
+    force_save:=true
+
+# Robô amarelo ou com ID no rádio diferente do ID na visão
+ros2 launch oxebots_trajectory_analysis motion_autotune.launch.py \
+    target:=real \
+    robot_id:=1 \
+    radio_robot_id:=0 \
+    is_yellow_team:=true \
+    stage:=calibrate \
+    run_fw_calibrate:=false \
+    run_validation:=true \
+    save_if_better:=true
+
+# Apenas ajuste de ganhos (mantendo pisos mínimos fixos) + validação final em linha e círculo
+ros2 launch oxebots_trajectory_analysis motion_autotune.launch.py \
+    target:=real \
+    robot_id:=0 \
+    stage:=gains \
+    run_fw_calibrate:=false \
+    run_validation:=true \
+    save_if_better:=true
+
+# Mesmo fluxo no simulador grSim
+ros2 launch oxebots_trajectory_analysis motion_autotune.launch.py \
+    target:=sim \
+    robot_id:=0 \
+    stage:=calibrate \
+    run_fw_calibrate:=false \
+    run_validation:=true \
+    save_if_better:=true
+```
+
+### Saídas da Calibração
+
+Ao final da execução:
+1. Os gráficos de validação final da **linha** e do **círculo** são salvos em `src/oxebots_trajectory_analysis/imagens/` (`calib_line_robo_<id>_<timestamp>.png` e `calib_circle_robo_<id>_<timestamp>.png`).
+2. As métricas detalhadas de cada ensaio são salvas em `src/oxebots_trajectory_analysis/resultados/` (`autotune_robo_<id>_<timestamp>.json` e `.csv`).
+3. Se `save_if_better:=true` (e o score combinado melhorar em relação ao baseline) ou `force_save:=true`, o arquivo `src/oxebots_bringup/config/match_config.yaml` é atualizado automaticamente.
+
+### Argumentos Principais de `motion_autotune.launch.py`
+
+| Argumento | Padrão | Descrição |
+| :--- | :--- | :--- |
+| `target` | `real` | Destino: `real` (rádio nRF24) ou `sim` (grSim). |
+| `robot_id` | `0` | ID do robô na SSL-Vision. |
+| `radio_robot_id` | `""` | Opcional: ID do robô no rádio nRF24 quando diferente do `robot_id` na visão. |
+| `is_yellow_team` | `false` | Cor do time na visão (`false` = azul, `true` = amarelo). |
+| `half_side` | `full` | Área de teste: `full` (quadra toda, padrão), `auto` (detecta meia quadra pela visão), `positive` (`+X`) ou `negative` (`-X`). |
+| `stage` | `calibrate` | Etapa: `calibrate` (completa), `all`, `full`, `linear`, `angular`, `compound`, `gains` ou `check`. |
+| `run_fw_calibrate` | `auto` | `false` pula a calibração de firmware (em `auto`, roda quando `stage:=calibrate`). |
+| `run_validation` | `auto` | `true` executa a validação final em **linha + círculo** e salva os gráficos PNG. |
+| `save_if_better` | `auto` | `true` mede baseline antes e só grava em `match_config.yaml` se o score melhorar. |
+| `force_save` | `false` | `true` grava os novos parâmetros em `match_config.yaml` mesmo sem superar o baseline. |
+| `max_linear_speed` | `1.0` | Velocidade linear máxima durante o auto-tune (m/s). |
+| `max_angular_speed` | `3.0` | Velocidade angular máxima durante o auto-tune (rad/s). |
+| `max_abs_x` / `max_abs_y` | `0.0` / `0.0` | Limites externos opcionais em metros (`0.0` usa a geometria completa da quadra; ex.: `1.45` / `1.15` para restringir). |
+
+---
+
 ## Camadas de Controle do Robô (3 Níveis)
 
 A movimentação e a perseguição de trajetória no sistema operam em **3 níveis complementares**:

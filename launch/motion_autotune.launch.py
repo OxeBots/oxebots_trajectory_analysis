@@ -198,8 +198,8 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument(
             'half_side',
-            default_value='auto',
-            description="Meia quadra disponível: 'auto' (detecta pela visão), 'positive' (+X) ou 'negative' (-X).",
+            default_value='full',
+            description="Área de teste: 'full' (quadra toda, padrão), 'auto' (detecta meia quadra pela visão), 'positive' (+X) ou 'negative' (-X).",
         ),
         DeclareLaunchArgument(
             'target',
@@ -263,13 +263,13 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument(
             'max_abs_x',
-            default_value='1.45',
-            description='Limite externo de |X| (m) visível pela câmera na meia quadra (0 = usa geometria completa).',
+            default_value='0.0',
+            description='Limite externo opcional de |X| (m) (0 = usa geometria completa da quadra).',
         ),
         DeclareLaunchArgument(
             'max_abs_y',
-            default_value='1.15',
-            description='Limite externo de |Y| (m) visível pela câmera na meia quadra (0 = usa geometria completa).',
+            default_value='0.0',
+            description='Limite externo opcional de |Y| (m) (0 = usa geometria completa da quadra).',
         ),
         DeclareLaunchArgument(
             'run_fw_calibrate',
